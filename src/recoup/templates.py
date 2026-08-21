@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from recoup.models import Customer, Message, PaymentEvent, RecoveryPlan, format_money
+from recoup.models import Customer, Message, PaymentEvent, RecoveryPlan, as_aware, format_money
 
 
 def _when(value: datetime) -> str:
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.strftime("%Y-%m-%d %H:%M UTC")
+    if not isinstance(value, datetime):
+        raise TypeError("timestamp must be a datetime")
+    return as_aware(value).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _plan_label(customer: Customer) -> str:

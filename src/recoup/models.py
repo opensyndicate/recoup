@@ -6,6 +6,7 @@ captures a payment, and never sends email or SMS.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -17,23 +18,76 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def as_aware(value: datetime) -> datetime:
+    """Treat naive datetimes as UTC. Does not convert between zones."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _require_mapping(value: Any, *, what: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{what} must be an object")
+    return value
+
+
+def _require_field(payload: dict[str, Any], key: str) -> Any:
+    if key not in payload:
+        raise ValueError(f"missing required field: {key}")
+    return payload.pop(key)
+
+
+def as_int(value: Any, *, field: str, default: int | None = None) -> int:
+    """Coerce a JSON value to int. Empty uses default, or raises if none."""
+    if value is None or value == "":
+        if default is None:
+            raise ValueError(f"{field} is required")
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be an integer, got {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be an integer, got {value!r}") from exc
+
+
 def parse_dt(value: Any, *, default: datetime | None = None) -> datetime:
-    """Parse an ISO timestamp. Naive values are treated as UTC."""
+    """Parse an ISO timestamp or Unix seconds. Naive values are treated as UTC."""
     if value is None:
         return default if default is not None else utcnow()
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return as_aware(value)
+    if isinstance(value, bool):
+        raise ValueError(f"could not parse timestamp: {value!r}")
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value):
+            raise ValueError(f"could not parse timestamp: {value!r}")
+        try:
+            return datetime.fromtimestamp(int(value), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ValueError(f"could not parse timestamp: {value!r}") from exc
     text = str(value).strip().replace("Z", "+00:00")
-    parsed = datetime.fromisoformat(text)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    if not text:
+        raise ValueError("could not parse timestamp: empty string")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"could not parse timestamp: {value!r}") from exc
+    return as_aware(parsed)
 
 
 def format_money(amount: int, currency: str) -> str:
     """Format a minor-unit amount (paise, cents) for display."""
-    code = (currency or "USD").upper()
+    minor = as_int(amount, field="amount")
+    if currency is None or currency == "":
+        code = "USD"
+    elif isinstance(currency, str):
+        code = currency.upper()
+    else:
+        raise ValueError(f"currency must be a string, got {type(currency).__name__}")
     if code in ZERO_DECIMAL:
-        return f"{code} {int(amount)}"
-    return f"{code} {int(amount) / 100:.2f}"
+        return f"{code} {minor}"
+    return f"{code} {minor / 100:.2f}"
 
 
 def to_dict(obj: Any) -> Any:
@@ -52,14 +106,29 @@ def to_dict(obj: Any) -> Any:
 def _opt_str(value: Any) -> str | None:
     if value is None:
         return None
+    if isinstance(value, (dict, list, tuple)):
+        raise ValueError(f"expected a string, got {type(value).__name__}")
     text = str(value).strip()
     return text or None
 
 
-def _opt_int(value: Any) -> int | None:
+def _opt_int(value: Any, *, field: str) -> int | None:
     if value is None or value == "":
         return None
-    return int(value)
+    return as_int(value, field=field)
+
+
+def ref_id(value: Any) -> str | None:
+    """Id from a string or an expanded {id: ...} object."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, dict):
+        value = value.get("id")
+        if value is None or value == "":
+            return None
+    if isinstance(value, (list, tuple)):
+        raise ValueError("expected an id string or object")
+    return str(value)
 
 
 @dataclass
@@ -84,30 +153,33 @@ class PaymentEvent:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PaymentEvent:
-        payload = dict(data)
+        payload = dict(_require_mapping(data, what="payment event"))
         occurred = parse_dt(payload.pop("occurred_at", None))
-        amount = int(payload.pop("amount"))
-        attempt = int(payload.pop("attempt_number", 1) or 1)
+        amount = as_int(_require_field(payload, "amount"), field="amount")
+        attempt = as_int(payload.pop("attempt_number", 1), field="attempt_number", default=1)
         is_sub = payload.pop("is_subscription", None)
         subscription_id = _opt_str(payload.get("subscription_id"))
         if is_sub is None:
             is_sub = bool(subscription_id)
+        meta = payload.pop("metadata", {}) or {}
+        if not isinstance(meta, dict):
+            raise ValueError("metadata must be an object")
         return cls(
-            id=str(payload.pop("id")),
+            id=str(_require_field(payload, "id")),
             amount=amount,
-            currency=str(payload.pop("currency", "USD")),
-            failure_code=str(payload.pop("failure_code", "generic_decline")),
-            customer_id=str(payload.pop("customer_id")),
+            currency=str(payload.pop("currency", "USD") or "USD"),
+            failure_code=str(payload.pop("failure_code", "generic_decline") or "generic_decline"),
+            customer_id=str(_require_field(payload, "customer_id")),
             occurred_at=occurred,
-            gateway=str(payload.pop("gateway", "simulated")),
-            status=str(payload.pop("status", "failed")),
+            gateway=str(payload.pop("gateway", "simulated") or "simulated"),
+            status=str(payload.pop("status", "failed") or "failed"),
             failure_reason=str(payload.pop("failure_reason", "") or ""),
             payment_method=str(payload.pop("payment_method", "card") or "card"),
             subscription_id=subscription_id,
             invoice_id=_opt_str(payload.pop("invoice_id", None)),
             attempt_number=max(attempt, 0),
             is_subscription=bool(is_sub),
-            metadata=dict(payload.pop("metadata", {}) or {}),
+            metadata=dict(meta),
         )
 
 
@@ -135,25 +207,27 @@ class Customer:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Customer:
-        payload = dict(data)
+        payload = dict(_require_mapping(data, what="customer"))
         last_success = payload.pop("last_success_at", None)
         flags = payload.pop("risk_flags", []) or []
         if isinstance(flags, str):
             flags = [flags]
+        elif not isinstance(flags, (list, tuple)):
+            raise ValueError("risk_flags must be a list or a string")
         channel = str(payload.pop("preferred_channel", "email") or "email").lower()
         if channel not in {"email", "sms"}:
             channel = "email"
         return cls(
-            id=str(payload.pop("id")),
+            id=str(_require_field(payload, "id")),
             name=str(payload.pop("name", "") or "there"),
             email=str(payload.pop("email", "") or ""),
             phone=_opt_str(payload.pop("phone", None)),
             timezone=_opt_str(payload.pop("timezone", None)),
             locale=_opt_str(payload.pop("locale", None)),
             plan_name=_opt_str(payload.pop("plan_name", None)),
-            plan_amount=_opt_int(payload.pop("plan_amount", None)),
-            tenure_months=_opt_int(payload.pop("tenure_months", None)),
-            ltv=_opt_int(payload.pop("ltv", None)),
+            plan_amount=_opt_int(payload.pop("plan_amount", None), field="plan_amount"),
+            tenure_months=_opt_int(payload.pop("tenure_months", None), field="tenure_months"),
+            ltv=_opt_int(payload.pop("ltv", None), field="ltv"),
             preferred_channel=channel,
             risk_flags=[str(f) for f in flags],
             last_success_at=parse_dt(last_success) if last_success else None,
@@ -173,12 +247,13 @@ class RecoveryAttempt:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> RecoveryAttempt:
+        payload = _require_mapping(data, what="history entry")
         return cls(
-            at=parse_dt(data.get("at")),
-            kind=str(data.get("kind", "notify")),
-            stage=str(data.get("stage", "soft") or "soft"),
-            result=str(data.get("result", "planned") or "planned"),
-            note=str(data.get("note", "") or ""),
+            at=parse_dt(payload.get("at")),
+            kind=str(payload.get("kind", "notify") or "notify"),
+            stage=str(payload.get("stage", "soft") or "soft"),
+            result=str(payload.get("result", "planned") or "planned"),
+            note=str(payload.get("note", "") or ""),
         )
 
 
@@ -195,13 +270,27 @@ class RecoveryAction:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> RecoveryAction:
+        payload = _require_mapping(data, what="recovery action")
+        kind = payload.get("kind")
+        if kind is None or kind == "":
+            raise ValueError("missing required field: kind")
+        raw_delay = payload.get("delay_hours", 0)
+        if raw_delay is None or raw_delay == "":
+            delay_hours = 0.0
+        else:
+            try:
+                delay_hours = float(raw_delay)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"delay_hours must be a number, got {raw_delay!r}") from exc
+        if not math.isfinite(delay_hours):
+            raise ValueError("delay_hours must be a finite number")
         return cls(
-            kind=str(data["kind"]),
-            stage=str(data.get("stage", "soft")),
-            scheduled_at=parse_dt(data.get("scheduled_at")),
-            channel=str(data.get("channel", "none") or "none"),
-            reason=str(data.get("reason", "") or ""),
-            delay_hours=float(data.get("delay_hours", 0) or 0),
+            kind=str(kind),
+            stage=str(payload.get("stage", "soft") or "soft"),
+            scheduled_at=parse_dt(payload.get("scheduled_at")),
+            channel=str(payload.get("channel", "none") or "none"),
+            reason=str(payload.get("reason", "") or ""),
+            delay_hours=delay_hours,
         )
 
 
@@ -251,21 +340,24 @@ class FailedPayment:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FailedPayment:
-        if "event" in data:
-            event = PaymentEvent.from_dict(data["event"])
-            customer_raw = data.get("customer")
+        payload = _require_mapping(data, what="failed payment")
+        if "event" in payload:
+            event = PaymentEvent.from_dict(payload["event"])
+            customer_raw = payload.get("customer")
             if not isinstance(customer_raw, dict):
                 raise ValueError("customer object is required")
             customer = Customer.from_dict(customer_raw)
-            history_raw = data.get("history") or []
+            history_raw = payload.get("history") or []
         else:
-            customer_raw = data.get("customer")
+            customer_raw = payload.get("customer")
             if not isinstance(customer_raw, dict):
                 raise ValueError("customer object is required")
             customer = Customer.from_dict(customer_raw)
-            event_raw = {k: v for k, v in data.items() if k not in {"customer", "history"}}
+            event_raw = {k: v for k, v in payload.items() if k not in {"customer", "history"}}
             event = PaymentEvent.from_dict(event_raw)
-            history_raw = data.get("history") or []
+            history_raw = payload.get("history") or []
+        if not isinstance(history_raw, list):
+            raise ValueError("history must be a list")
         history = [RecoveryAttempt.from_dict(item) for item in history_raw]
         if not event.customer_id:
             event.customer_id = customer.id

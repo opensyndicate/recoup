@@ -14,11 +14,20 @@ payment, creates an order, or sends a customer notification.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from recoup.adapters.base import GatewayAdapter, GatewayConfigError, GatewayNotImplemented
-from recoup.models import Customer, FailedPayment, PaymentEvent, RecoveryAction, parse_dt
+from recoup.models import (
+    Customer,
+    FailedPayment,
+    PaymentEvent,
+    RecoveryAction,
+    as_int,
+    parse_dt,
+    ref_id,
+    _opt_str,
+)
 
 
 def _require_test_keys(
@@ -56,6 +65,8 @@ def from_payment_entity(
 
     This is a pure function. It does not call the network.
     """
+    if not isinstance(payload, dict):
+        raise ValueError("expected a Razorpay payment object")
     body = payload.get("payload", payload)
     if isinstance(body, dict) and "payment" in body and isinstance(body["payment"], dict):
         entity = body["payment"].get("entity", body["payment"])
@@ -67,11 +78,7 @@ def from_payment_entity(
     notes = entity.get("notes") or {}
     if not isinstance(notes, dict):
         notes = {}
-    created = entity.get("created_at")
-    if isinstance(created, (int, float)):
-        occurred = datetime.fromtimestamp(int(created), tz=timezone.utc)
-    else:
-        occurred = parse_dt(created)
+    occurred = parse_dt(entity.get("created_at"))
 
     # Razorpay often wraps the real cause in error_reason, with a generic error_code.
     failure_code = str(
@@ -83,15 +90,15 @@ def from_payment_entity(
     failure_reason = str(
         entity.get("error_description") or entity.get("error_reason") or failure_code
     )
-    customer_id = str(
-        entity.get("customer_id")
-        or notes.get("customer_id")
-        or entity.get("email")
-        or "unknown"
+    customer_id = (
+        ref_id(entity.get("customer_id"))
+        or ref_id(notes.get("customer_id"))
+        or str(entity.get("email") or "unknown")
     )
+    subscription_id = ref_id(entity.get("subscription_id")) or ref_id(notes.get("subscription_id"))
     event = PaymentEvent(
         id=str(entity.get("id") or entity.get("payment_id") or "pay_unknown"),
-        amount=int(entity.get("amount") or 0),
+        amount=as_int(entity.get("amount"), field="amount", default=0),
         currency=str(entity.get("currency") or "INR"),
         failure_code=failure_code,
         customer_id=customer_id,
@@ -100,19 +107,24 @@ def from_payment_entity(
         status=str(entity.get("status") or "failed"),
         failure_reason=failure_reason,
         payment_method=str(entity.get("method") or "card"),
-        subscription_id=entity.get("subscription_id") or notes.get("subscription_id"),
-        invoice_id=entity.get("invoice_id"),
-        attempt_number=int(entity.get("attempt_number") or notes.get("attempt_number") or 1),
-        is_subscription=bool(entity.get("subscription_id") or notes.get("subscription_id")),
+        subscription_id=subscription_id,
+        invoice_id=_opt_str(entity.get("invoice_id")),
+        attempt_number=as_int(
+            entity.get("attempt_number") or notes.get("attempt_number"),
+            field="attempt_number",
+            default=1,
+        ),
+        is_subscription=bool(subscription_id),
         metadata={k: v for k, v in notes.items() if isinstance(k, str)},
     )
     if customer is None:
+        plan_name = notes.get("plan_name")
         customer = Customer(
             id=customer_id,
             name=str(notes.get("name") or entity.get("email") or "there"),
             email=str(entity.get("email") or notes.get("email") or ""),
-            phone=entity.get("contact") or notes.get("contact"),
-            plan_name=notes.get("plan_name"),
+            phone=_opt_str(entity.get("contact") or notes.get("contact")),
+            plan_name=None if plan_name is None else str(plan_name),
         )
     return FailedPayment(event=event, customer=customer, history=[])
 

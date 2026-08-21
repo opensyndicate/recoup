@@ -14,6 +14,7 @@ Callers that need judgment (tone, VIP exceptions, odd cases) sit in
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -23,7 +24,13 @@ from recoup.models import (
     RecoveryAction,
     RecoveryAttempt,
     RecoveryPlan,
+    as_aware,
 )
+
+# Display-only remaining retries. The engine is re-run on each new failure.
+_MAX_DISPLAY_RETRIES = 64
+_MAX_ATTEMPTS_CAP = 10_000
+_MAX_DELAY_HOURS = 24.0 * 999999999
 
 SOFT_CODES = frozenset(
     {
@@ -115,11 +122,47 @@ class PolicyConfig:
     extra_vip_attempt: bool = True
     sender_name: str = "Billing"
 
+    def __post_init__(self) -> None:
+        if isinstance(self.max_attempts, bool) or not isinstance(self.max_attempts, int):
+            raise ValueError("max_attempts must be an int")
+        if self.max_attempts < 0:
+            raise ValueError("max_attempts must be >= 0")
+        if self.max_attempts > _MAX_ATTEMPTS_CAP:
+            raise ValueError(f"max_attempts must be <= {_MAX_ATTEMPTS_CAP}")
+        raw_hours = self.retry_schedule_hours
+        if raw_hours is None:
+            raw_hours = ()
+        if isinstance(raw_hours, (str, bytes)) or not isinstance(raw_hours, (list, tuple)):
+            raise ValueError("retry_schedule_hours must be a sequence of numbers")
+        cleaned: list[float] = []
+        for item in raw_hours:
+            try:
+                value = float(item)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"retry delay is not a number: {item!r}") from exc
+            if not math.isfinite(value):
+                raise ValueError("retry delay must be a finite number of hours")
+            if value < 0:
+                raise ValueError("retry delay hours must be >= 0")
+            if value > _MAX_DELAY_HOURS:
+                raise ValueError("retry delay hours is too large")
+            cleaned.append(value)
+        object.__setattr__(self, "retry_schedule_hours", tuple(cleaned))
+        if isinstance(self.stages, str) or not isinstance(self.stages, (list, tuple)):
+            raise ValueError("stages must be a sequence of strings")
+        try:
+            multiple = float(self.vip_ltv_multiple)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"vip_ltv_multiple is not a number: {self.vip_ltv_multiple!r}") from exc
+        if not math.isfinite(multiple) or multiple < 0:
+            raise ValueError("vip_ltv_multiple must be a finite number >= 0")
+        object.__setattr__(self, "vip_ltv_multiple", multiple)
+
 
 def _norm(value: str | None) -> str:
-    if not value:
+    if value is None:
         return ""
-    return value.strip().lower().replace(" ", "_").replace("-", "_")
+    return str(value).strip().lower().replace(" ", "_").replace("-", "_")
 
 
 def classify_failure(code: str | None, reason: str | None = None) -> str:
@@ -187,10 +230,17 @@ def delay_hours_for_attempt(attempt: int, config: PolicyConfig) -> float | None:
 
 def _aware(now: datetime | None) -> datetime:
     if now is None:
-        now = datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        return now.replace(tzinfo=timezone.utc)
-    return now
+        return datetime.now(timezone.utc)
+    if not isinstance(now, datetime):
+        raise TypeError("now must be a datetime")
+    return as_aware(now)
+
+
+def _add_hours(when: datetime, hours: float) -> datetime:
+    try:
+        return when + timedelta(hours=hours)
+    except OverflowError as exc:
+        raise ValueError("retry time is outside the datetime range") from exc
 
 
 def _action(
@@ -239,9 +289,21 @@ class PolicyEngine:
         now: datetime | None = None,
     ) -> RecoveryPlan:
         """Return the next recovery step and the remaining retry clock."""
+        if not isinstance(event, PaymentEvent):
+            raise TypeError("event must be a PaymentEvent")
+        if not isinstance(customer, Customer):
+            raise TypeError("customer must be a Customer")
         now = _aware(now)
         config = self.config
-        history = list(history or [])
+        if history is None:
+            history = []
+        elif not isinstance(history, (list, tuple)):
+            raise TypeError("history must be a list of RecoveryAttempt")
+        else:
+            history = list(history)
+        for item in history:
+            if not isinstance(item, RecoveryAttempt):
+                raise TypeError("history items must be RecoveryAttempt")
         attempt = resolve_attempt_number(event, history)
         failure_class = classify_failure(event.failure_code, event.failure_reason)
         vip = is_vip(customer, event, config)
@@ -315,7 +377,7 @@ class PolicyEngine:
             retryable = False
 
         if retryable and delay is not None:
-            retry_at = now + timedelta(hours=delay)
+            retry_at = _add_hours(now, delay)
             retry = _action(
                 kind="retry",
                 stage=stage,
@@ -329,11 +391,14 @@ class PolicyEngine:
             # attempts also fail. The engine is re-run on each new failure.
             cursor = attempt + 1
             t = retry_at
-            while cursor < max_attempts:
+            while cursor < max_attempts and len(remaining) < _MAX_DISPLAY_RETRIES:
                 later = delay_hours_for_attempt(cursor, config)
                 if later is None:
                     break
-                t = t + timedelta(hours=later)
+                try:
+                    t = _add_hours(t, later)
+                except ValueError:
+                    break
                 remaining.append(
                     _action(
                         kind="retry",

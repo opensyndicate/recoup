@@ -13,11 +13,19 @@ PaymentIntent, creates an Invoice, or sends a receipt.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from recoup.adapters.base import GatewayAdapter, GatewayConfigError, GatewayNotImplemented
-from recoup.models import Customer, FailedPayment, PaymentEvent, RecoveryAction, parse_dt
+from recoup.models import (
+    Customer,
+    FailedPayment,
+    PaymentEvent,
+    RecoveryAction,
+    as_int,
+    parse_dt,
+    ref_id,
+)
 
 
 def _require_test_key(api_key: str | None = None) -> str:
@@ -49,17 +57,17 @@ def from_stripe_object(
 
     This is a pure function. It does not call the network.
     """
+    if not isinstance(payload, dict):
+        raise ValueError("expected a Stripe object")
     body = payload.get("data", payload)
     if isinstance(body, dict) and "object" in body and isinstance(body["object"], dict):
         entity = body["object"]
     else:
         entity = payload
+    if not isinstance(entity, dict):
+        raise ValueError("expected a Stripe object")
 
-    created = entity.get("created")
-    if isinstance(created, (int, float)):
-        occurred = datetime.fromtimestamp(int(created), tz=timezone.utc)
-    else:
-        occurred = parse_dt(entity.get("created") or entity.get("occurred_at"))
+    occurred = parse_dt(entity.get("created") if entity.get("created") not in (None, "") else entity.get("occurred_at"))
 
     error = entity.get("last_payment_error") or entity.get("outcome") or {}
     if not isinstance(error, dict):
@@ -81,22 +89,36 @@ def from_stripe_object(
         failure_code = error.get("decline_code") or error.get("code") or entity.get("failure_code") or "generic_decline"
         failure_reason = str(error.get("message") or entity.get("failure_message") or failure_code)
 
-    amount = entity.get("amount") or entity.get("amount_due") or entity.get("amount_remaining") or 0
-    customer_id = str(
-        entity.get("customer")
-        or (entity.get("billing_details") or {}).get("email")
-        or "unknown"
-    )
-    if isinstance(customer_id, dict):
-        customer_id = str(customer_id.get("id") or "unknown")
+    amount = entity.get("amount")
+    if amount in (None, ""):
+        amount = entity.get("amount_due")
+    if amount in (None, ""):
+        amount = entity.get("amount_remaining")
+    amount = as_int(amount, field="amount", default=0)
+
+    raw_customer = entity.get("customer")
+    billing = entity.get("billing_details")
+    billing_email = ""
+    if isinstance(billing, dict):
+        billing_email = str(billing.get("email") or "")
+    customer_id = ref_id(raw_customer) or billing_email or "unknown"
 
     metadata = entity.get("metadata") or {}
     if not isinstance(metadata, dict):
         metadata = {}
 
+    method_types = entity.get("payment_method_types")
+    if isinstance(method_types, list) and method_types:
+        payment_method = str(method_types[0] or "card")
+    else:
+        payment_method = str(entity.get("type") or "card")
+
+    subscription_id = ref_id(entity.get("subscription")) or ref_id(metadata.get("subscription_id"))
+    invoice_id = entity.get("invoice") if isinstance(entity.get("invoice"), str) else ref_id(entity.get("invoice"))
+
     event = PaymentEvent(
         id=str(entity.get("id") or "pi_unknown"),
-        amount=int(amount),
+        amount=amount,
         currency=str(entity.get("currency") or "usd").upper(),
         failure_code=str(failure_code),
         customer_id=customer_id,
@@ -104,29 +126,30 @@ def from_stripe_object(
         gateway="stripe",
         status=str(entity.get("status") or "failed"),
         failure_reason=str(failure_reason),
-        payment_method=str(
-            (entity.get("payment_method_types") or ["card"])[0]
-            if isinstance(entity.get("payment_method_types"), list)
-            else entity.get("type") or "card"
+        payment_method=payment_method,
+        subscription_id=subscription_id,
+        invoice_id=invoice_id,
+        attempt_number=as_int(
+            entity.get("attempt_count") or metadata.get("attempt_number"),
+            field="attempt_number",
+            default=1,
         ),
-        subscription_id=entity.get("subscription") or metadata.get("subscription_id"),
-        invoice_id=entity.get("invoice") if isinstance(entity.get("invoice"), str) else None,
-        attempt_number=int(entity.get("attempt_count") or metadata.get("attempt_number") or 1),
-        is_subscription=bool(entity.get("subscription") or metadata.get("subscription_id")),
+        is_subscription=bool(subscription_id),
         metadata={k: v for k, v in metadata.items() if isinstance(k, str)},
     )
     if customer is None:
-        billing = entity.get("billing_details") or {}
-        email = ""
+        email = billing_email
         name = "there"
         if isinstance(billing, dict):
-            email = str(billing.get("email") or "")
             name = str(billing.get("name") or email or "there")
+        elif isinstance(raw_customer, dict):
+            email = email or str(raw_customer.get("email") or "")
+            name = str(raw_customer.get("name") or email or "there")
         customer = Customer(
             id=customer_id,
             name=name,
             email=email or str(metadata.get("email") or ""),
-            plan_name=metadata.get("plan_name"),
+            plan_name=str(metadata["plan_name"]) if metadata.get("plan_name") is not None else None,
         )
     return FailedPayment(event=event, customer=customer, history=[])
 

@@ -12,6 +12,7 @@ v0 never sends the drafted message and never moves money.
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -282,11 +283,13 @@ class RecoveryAgent:
         if stage not in {"soft", "firm", "final", "none"}:
             stage = plan.next_action.stage
         delay = payload.get("delay_hours")
-        if delay is None:
+        if delay is None or delay == "":
             delay = plan.next_action.delay_hours
         try:
             delay_hours = float(delay)
         except (TypeError, ValueError):
+            delay_hours = plan.next_action.delay_hours
+        if not math.isfinite(delay_hours) or delay_hours < 0:
             delay_hours = plan.next_action.delay_hours
         channel = str(payload.get("channel") or "")
         if channel not in {"email", "sms", "internal", "none"}:
@@ -300,7 +303,15 @@ class RecoveryAgent:
                 channel = customer.preferred_channel
         rationale = str(payload.get("rationale") or plan.rationale)
         override = bool(payload.get("override_policy"))
-        scheduled = now + timedelta(hours=delay_hours) if delay_hours else now
+        try:
+            scheduled = now + timedelta(hours=delay_hours) if delay_hours else now
+        except OverflowError:
+            delay_hours = plan.next_action.delay_hours
+            try:
+                scheduled = now + timedelta(hours=delay_hours) if delay_hours else now
+            except OverflowError:
+                scheduled = now
+                delay_hours = 0.0
         action = RecoveryAction(
             kind=kind,
             stage=stage,
