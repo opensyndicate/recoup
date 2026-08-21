@@ -1,0 +1,200 @@
+{
+  "events": [
+    {
+      "event": {
+        "id": "pay_soft_first",
+        "gateway": "simulated",
+        "amount": 49900,
+        "currency": "INR",
+        "status": "failed",
+        "failure_code": "insufficient_funds",
+        "failure_reason": "Not enough balance",
+        "occurred_at": "2026-08-21T10:00:00+00:00",
+        "payment_method": "card",
+        "subscription_id": "sub_pro_ada",
+        "invoice_id": "inv_1001",
+        "customer_id": "cus_ada",
+        "attempt_number": 1,
+        "is_subscription": true
+      },
+      "customer": {
+        "id": "cus_ada",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "phone": "+910000000001",
+        "plan_name": "Pro monthly",
+        "plan_amount": 49900,
+        "tenure_months": 14,
+        "preferred_channel": "email",
+        "country": "IN"
+      },
+      "history": []
+    },
+    {
+      "event": {
+        "id": "pay_firm_second",
+        "gateway": "simulated",
+        "amount": 2000,
+        "currency": "USD",
+        "status": "failed",
+        "failure_code": "generic_decline",
+        "failure_reason": "do_not_honor",
+        "occurred_at": "2026-08-20T10:00:00+00:00",
+        "payment_method": "card",
+        "subscription_id": "sub_team_grace",
+        "customer_id": "cus_grace",
+        "attempt_number": 2,
+        "is_subscription": true
+      },
+      "customer": {
+        "id": "cus_grace",
+        "name": "Grace Hopper",
+        "email": "grace@example.com",
+        "plan_name": "Team monthly",
+        "plan_amount": 2000,
+        "preferred_channel": "email",
+        "country": "US"
+      },
+      "history": [
+        {
+          "at": "2026-08-19T10:00:00+00:00",
+          "kind": "retry",
+          "stage": "soft",
+          "result": "failed"
+        }
+      ]
+    },
+    {
+      "event": {
+        "id": "pay_expired_card",
+        "gateway": "simulated",
+        "amount": 99900,
+        "currency": "INR",
+        "status": "failed",
+        "failure_code": "expired_card",
+        "failure_reason": "Expired card",
+        "occurred_at": "2026-08-21T09:30:00+00:00",
+        "payment_method": "card",
+        "subscription_id": "sub_plus_alan",
+        "customer_id": "cus_alan",
+        "attempt_number": 1,
+        "is_subscription": true
+      },
+      "customer": {
+        "id": "cus_alan",
+        "name": "Alan Turing",
+        "email": "alan@example.com",
+        "plan_name": "Plus yearly",
+        "preferred_channel": "email",
+        "country": "GB"
+      },
+      "history": []
+    },
+    {
+      "event": {
+        "id": "pay_stolen_card",
+        "gateway": "simulated",
+        "amount": 1500,
+        "currency": "USD",
+        "status": "failed",
+        "failure_code": "stolen_card",
+        "failure_reason": "Stolen card",
+        "occurred_at": "2026-08-21T08:00:00+00:00",
+        "payment_method": "card",
+        "customer_id": "cus_katherine",
+        "attempt_number": 1,
+        "is_subscription": false
+      },
+      "customer": {
+        "id": "cus_katherine",
+        "name": "Katherine Johnson",
+        "email": "katherine@example.com",
+        "plan_name": "One-off invoice",
+        "preferred_channel": "email",
+        "country": "US"
+      },
+      "history": []
+    },
+    {
+      "event": {
+        "id": "pay_exhausted",
+        "gateway": "simulated",
+        "amount": 49900,
+        "currency": "INR",
+        "status": "failed",
+        "failure_code": "insufficient_funds",
+        "failure_reason": "Still insufficient",
+        "occurred_at": "2026-08-21T11:00:00+00:00",
+        "payment_method": "upi",
+        "subscription_id": "sub_basic_margaret",
+        "customer_id": "cus_margaret",
+        "attempt_number": 4,
+        "is_subscription": true
+      },
+      "customer": {
+        "id": "cus_margaret",
+        "name": "Margaret Hamilton",
+        "email": "margaret@example.com",
+        "phone": "+910000000002",
+        "plan_name": "Basic monthly",
+        "preferred_channel": "sms",
+        "country": "IN"
+      },
+      "history": []
+    },
+    {
+      "event": {
+        "id": "pay_vip_fourth",
+        "gateway": "simulated",
+        "amount": 9900,
+        "currency": "USD",
+        "status": "failed",
+        "failure_code": "processing_error",
+        "failure_reason": "Issuer unavailable",
+        "occurred_at": "2026-08-21T07:00:00+00:00",
+        "payment_method": "card",
+        "subscription_id": "sub_vip_barbara",
+        "customer_id": "cus_barbara",
+        "attempt_number": 4,
+        "is_subscription": true
+      },
+      "customer": {
+        "id": "cus_barbara",
+        "name": "Barbara Liskov",
+        "email": "barbara@example.com",
+        "plan_name": "Enterprise monthly",
+        "ltv": 500000,
+        "risk_flags": ["vip"],
+        "preferred_channel": "email",
+        "country": "US"
+      },
+      "history": []
+    },
+    {
+      "event": {
+        "id": "pay_3ds",
+        "gateway": "simulated",
+        "amount": 1200,
+        "currency": "EUR",
+        "status": "failed",
+        "failure_code": "authentication_required",
+        "failure_reason": "Customer must complete 3-D Secure",
+        "occurred_at": "2026-08-21T06:00:00+00:00",
+        "payment_method": "card",
+        "subscription_id": "sub_eu_dijkstra",
+        "customer_id": "cus_dijkstra",
+        "attempt_number": 1,
+        "is_subscription": true
+      },
+      "customer": {
+        "id": "cus_dijkstra",
+        "name": "Edsger Dijkstra",
+        "email": "edsger@example.com",
+        "plan_name": "EU monthly",
+        "preferred_channel": "email",
+        "country": "NL"
+      },
+      "history": []
+    }
+  ]
+}

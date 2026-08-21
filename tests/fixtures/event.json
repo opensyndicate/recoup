@@ -1,0 +1,18 @@
+{
+  "event": {
+    "id": "pay_single",
+    "amount": 500,
+    "currency": "USD",
+    "failure_code": "processing_error",
+    "customer_id": "cus_single",
+    "occurred_at": "2026-08-21T12:00:00+00:00",
+    "attempt_number": 1,
+    "is_subscription": false
+  },
+  "customer": {
+    "id": "cus_single",
+    "name": "Single Case",
+    "email": "single@example.com"
+  },
+  "history": []
+}

@@ -1,0 +1,26 @@
+{
+  "event": {
+    "id": "pay_one_shot",
+    "gateway": "simulated",
+    "amount": 49900,
+    "currency": "INR",
+    "status": "failed",
+    "failure_code": "insufficient_funds",
+    "failure_reason": "Not enough balance",
+    "occurred_at": "2026-08-21T10:00:00+00:00",
+    "payment_method": "card",
+    "subscription_id": "sub_pro_ada",
+    "customer_id": "cus_ada",
+    "attempt_number": 1,
+    "is_subscription": true
+  },
+  "customer": {
+    "id": "cus_ada",
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "plan_name": "Pro monthly",
+    "preferred_channel": "email",
+    "country": "IN"
+  },
+  "history": []
+}

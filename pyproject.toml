@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recoup"
+version = "0.1.0"
+description = "Failed payment recovery and dunning planner: retry schedule, stages, and drafted customer messages"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "pandeyvishwas51-oss", email = "pandeyvishwas51@gmail.com" }]
+keywords = [
+    "failed-payments",
+    "dunning",
+    "subscription-billing",
+    "revenue-recovery",
+    "payment-retry",
+    "churn",
+    "stripe",
+    "razorpay",
+    "invoicing",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial",
+]
+dependencies = [
+    "anthropic>=0.40",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.urls]
+Homepage = "https://github.com/pandeyvishwas51-oss/recoup"
+Issues = "https://github.com/pandeyvishwas51-oss/recoup/issues"
+
+[project.scripts]
+recoup = "recoup.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+addopts = "-q"

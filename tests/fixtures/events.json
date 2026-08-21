@@ -1,0 +1,42 @@
+{
+  "events": [
+    {
+      "event": {
+        "id": "pay_a",
+        "amount": 1000,
+        "currency": "USD",
+        "failure_code": "insufficient_funds",
+        "customer_id": "cus_a",
+        "occurred_at": "2026-08-21T10:00:00Z",
+        "attempt_number": 1,
+        "subscription_id": "sub_a"
+      },
+      "customer": {
+        "id": "cus_a",
+        "name": "Casey",
+        "email": "casey@example.com",
+        "plan_name": "Starter"
+      },
+      "history": []
+    },
+    {
+      "event": {
+        "id": "pay_b",
+        "amount": 2000,
+        "currency": "USD",
+        "failure_code": "expired_card",
+        "customer_id": "cus_b",
+        "occurred_at": "2026-08-20T10:00:00Z",
+        "attempt_number": 1
+      },
+      "customer": {
+        "id": "cus_b",
+        "name": "Devon",
+        "email": "devon@example.com",
+        "preferred_channel": "sms",
+        "phone": "+10000000000"
+      },
+      "history": []
+    }
+  ]
+}

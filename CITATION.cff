@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+title: recoup
+message: If you use this software, please cite it.
+type: software
+authors:
+  - family-names: Pandey
+    given-names: Vishwas
+repository-code: "https://github.com/pandeyvishwas51-oss/recoup"
+abstract: >-
+  Failed payment recovery and dunning planner for subscriptions.
+  Given a failed charge, Recoup picks the next retry, the dunning
+  stage, and drafts the customer message. v0 does not send messages
+  or move money.
+license: MIT
+version: 0.1.0
