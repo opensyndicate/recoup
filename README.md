@@ -8,6 +8,46 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 
+## Use it in two minutes
+
+```bash
+git clone https://github.com/pandeyvishwas51-oss/recoup.git
+cd recoup
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
+recoup demo
+```
+
+That command reads the sample failed payment, prints the next retry, and prints a drafted customer email. No API key. With no key, Recoup stays on the rule-based policy and templates.
+
+Set one model name and the provider key to turn on the optional model loop, then run the same command. LiteLLM picks the provider from `LLM_MODEL`.
+
+| LLM | `LLM_MODEL` | Key |
+| --- | --- | --- |
+| OpenAI | `gpt-4o-mini` or `gpt-4o` | `OPENAI_API_KEY` |
+| Anthropic | `claude-opus-5` or `claude-3-5-haiku-latest` | `ANTHROPIC_API_KEY` |
+| Google | `gemini/gemini-2.0-flash` | `GEMINI_API_KEY` |
+| OpenRouter | `openrouter/openai/gpt-4o-mini` | `OPENROUTER_API_KEY` |
+| Local Ollama | `ollama/llama3.2` | none (Ollama must be running) |
+| vLLM | `hosted_vllm/<model-name>` | none, or `OPENAI_API_KEY` if the server expects one |
+
+```bash
+# OpenAI
+export LLM_MODEL=gpt-4o-mini
+export OPENAI_API_KEY=sk-your-key
+
+# Anthropic
+export LLM_MODEL=claude-opus-5
+export ANTHROPIC_API_KEY=sk-ant-your-key
+
+# Local Ollama (no key)
+export LLM_MODEL=ollama/llama3.2
+
+recoup demo
+```
+
+`python examples/demo.py` is the same sample through the Python API.
+
 ## What is Recoup?
 
 Recoup is a small Python planner for **failed payment recovery** and **failed subscription renewals**. Payment gateways tell you that a charge died. Recoup decides what to do next: retry the same method, ask the customer to update it, escalate a fraud signal, or stop. It also drafts the email or SMS for that step.
@@ -17,10 +57,10 @@ v0 is decide-and-draft only. Your own code sends the email and talks to the gate
 | Piece | Role |
 | --- | --- |
 | `PolicyEngine` | Pure retry clock and dunning stages. No API key. This is the demoable core. |
-| `RecoveryAgent` | Optional model loop (Anthropic, `claude-opus-5`) for tone and odd cases. Falls back to templates with no key. |
+| `RecoveryAgent` | Optional model loop (any LLM via LiteLLM and `LLM_MODEL`) for tone and odd cases. Falls back to templates with no key. |
 | `SimulatedAdapter` | Reads failed events from a JSON file. The demo path. No live gateway. |
 | Stripe / Razorpay stubs | Test-mode keys only. Map a webhook payload to `PaymentEvent`. Do not list or charge. |
-| CLI | `recoup simulate` and `recoup plan` print the plan and the draft. |
+| CLI | `recoup demo`, `recoup simulate`, and `recoup plan` print the plan and the draft. |
 
 ### Direct answer
 
@@ -62,7 +102,7 @@ Everything below is what the code does, not a wish list.
    - Soft or unknown: `retry` at `now + delay`, plus a notify at that stage. The plan also lists later retries for display. The engine is meant to be re-run on each new failure.
 5. **VIP.** `risk_flags` contains `vip`, or `ltv >= 10 * amount`. Then `max_attempts` becomes 5 so a fourth failure still retries. Turn this off with `PolicyConfig(extra_vip_attempt=False)`.
 6. **Copy.** `draft_message` fills a template for the stage and channel (`email` or `sms`). Escalations become an internal note addressed to `ops`.
-7. **Optional model.** `RecoveryAgent` always runs the policy first. If `ANTHROPIC_API_KEY` is set, it starts a tool-use loop (`get_event`, `get_customer`, `run_policy`, `submit_recovery`) on `claude-opus-5`. A `refusal` stop reason, a missing SDK, a missing key, `--no-agent`, or any exception falls back to the templates. The model is for judgment and tone, not for moving money.
+7. **Optional model.** `RecoveryAgent` always runs the policy first. If a provider key is set (or `LLM_MODEL` is a local Ollama / vLLM model), it starts a tool-use loop (`get_event`, `get_customer`, `run_policy`, `submit_recovery`) through LiteLLM on `LLM_MODEL` (default `gpt-4o-mini`). A refusal or content-filter stop, a missing SDK, a missing key, `--no-agent`, or any exception falls back to the templates. The model is for judgment and tone, not for moving money.
 8. **Output.** CLI prints the plan and the draft. `SimulatedAdapter.record_attempt` appends to in-memory history. Nothing is sent.
 
 ```
@@ -90,13 +130,14 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-Runtime dependency: `anthropic` (imported only if you set a key). The policy engine, templates, simulated adapter, and CLI `--no-agent` path do not call the network.
+Runtime dependency: `litellm`. The policy engine, templates, simulated adapter, and CLI `--no-agent` path do not call the network.
 
 ## Quick start
 
 ### Simulated demo (no keys)
 
 ```bash
+recoup demo
 recoup simulate examples/events.json
 recoup plan examples/event.json
 recoup --json --no-agent plan examples/event.json
@@ -142,7 +183,7 @@ print(result.message.subject)
 print(result.message.body)
 ```
 
-Set `ANTHROPIC_API_KEY` if you want the model loop to draft instead of the templates. Use `--no-agent` on the CLI to force templates even when a key is present.
+Set `LLM_MODEL` and the provider key if you want the model loop to draft instead of the templates. Use `--no-agent` on the CLI to force templates even when a key is present.
 
 ### Map a Stripe or Razorpay payload
 
@@ -187,13 +228,13 @@ plan = PolicyEngine(config).plan(event, customer)
 
 Python **3.11+**. Tests run on 3.11, 3.12, and 3.13 in CI.
 
-### Do I need an Anthropic key?
+### Do I need an LLM key?
 
-No. The policy engine, templates, and simulated demo run without one. The key is only for the optional tool-use loop.
+No. The policy engine, templates, and `recoup demo` run without one. A key is only for the optional tool-use loop. Local Ollama needs no key: set `LLM_MODEL=ollama/llama3.2`.
 
 ### Which model does the optional loop use?
 
-`claude-opus-5`, constant `recoup.DEFAULT_MODEL`. A `refusal` stop reason is treated as a fallback to templates, not as a crash.
+Whatever you put in `LLM_MODEL`. The default is `gpt-4o-mini` (`recoup.DEFAULT_MODEL`). LiteLLM routes OpenAI, Anthropic, Google, OpenRouter, Ollama, vLLM, and other providers from that string. A refusal or content-filter stop is treated as a fallback to templates, not as a crash.
 
 ### Why did a stolen card not email the customer?
 
@@ -213,7 +254,7 @@ Not in v0. The plan status becomes `exhausted` and the draft says access will pa
 
 ### Are tests offline?
 
-Yes. CI unsets `ANTHROPIC_API_KEY` and the gateway keys. The Anthropic layer is mocked or skipped. The Stripe and Razorpay tests cover key checks and payload mapping only.
+Yes. CI unsets `LLM_MODEL`, provider keys, and the gateway keys. The LLM layer is mocked at `litellm.completion`. The Stripe and Razorpay tests cover key checks and payload mapping only.
 
 ### How do I run tests?
 

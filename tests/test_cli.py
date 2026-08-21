@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 from pathlib import Path
 
 from recoup import __version__
@@ -69,3 +70,37 @@ def test_version() -> None:
         assert exc.code == 0
     else:
         raise AssertionError("expected SystemExit from --version")
+
+
+def test_demo_prints_plan(capsys) -> None:
+    code = main(["demo"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "pay_one_shot" in out
+    assert "next_action:" in out
+    assert "retry" in out
+    assert "draft (template" in out
+    assert "Ada Lovelace" in out or "ada@example.com" in out
+
+
+def test_demo_json(capsys) -> None:
+    code = main(["--json", "demo"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["plan"]["event_id"] == "pay_one_shot"
+    assert payload["plan"]["next_action"]["kind"] == "retry"
+    assert payload["message"]["source"] == "template"
+    assert payload["used_model"] is False
+
+
+def test_examples_demo_script(capsys) -> None:
+    try:
+        runpy.run_path(str(EXAMPLES / "demo.py"), run_name="__main__")
+    except SystemExit as exc:
+        assert exc.code in {0, None}
+    out = capsys.readouterr().out
+    assert "pay_one_shot" in out
+    assert "decision:" in out
+    assert "retry" in out
+    assert "draft via:  template" in out
+    assert "Ada Lovelace" in out

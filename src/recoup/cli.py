@@ -1,10 +1,11 @@
 """Command line for Recoup.
 
+``recoup demo`` runs the sample failed payment with zero setup.
 ``recoup simulate <file>`` runs the planner over simulated events.
 ``recoup plan <event.json>`` plans a single failure.
 
-Neither command charges a card or sends a message. They print a plan and a
-draft. Wire sending and retries in your own integration.
+None of these commands charge a card or send a message. They print a plan
+and a draft. Wire sending and retries in your own integration.
 """
 
 from __future__ import annotations
@@ -18,6 +19,35 @@ from recoup import __version__
 from recoup.adapters.simulated import SimulatedAdapter
 from recoup.agent import RecoveryAgent
 from recoup.models import FailedPayment, RecoveryResult
+
+# Same payload as examples/event.json. Used when the file is not on disk
+# (for example after a plain pip install without the repo tree).
+_DEMO_EVENT: dict = {
+    "event": {
+        "id": "pay_one_shot",
+        "gateway": "simulated",
+        "amount": 49900,
+        "currency": "INR",
+        "status": "failed",
+        "failure_code": "insufficient_funds",
+        "failure_reason": "Not enough balance",
+        "occurred_at": "2026-08-21T10:00:00+00:00",
+        "payment_method": "card",
+        "subscription_id": "sub_pro_ada",
+        "customer_id": "cus_ada",
+        "attempt_number": 1,
+        "is_subscription": True,
+    },
+    "customer": {
+        "id": "cus_ada",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "plan_name": "Pro monthly",
+        "preferred_channel": "email",
+        "country": "IN",
+    },
+    "history": [],
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,6 +74,11 @@ def build_parser() -> argparse.ArgumentParser:
         version=f"recoup {__version__}",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser(
+        "demo",
+        help="run the sample failed payment (no file, no key required)",
+    )
 
     sim = sub.add_parser(
         "simulate",
@@ -136,9 +171,29 @@ def _load_error(exc: BaseException) -> int:
     return 1
 
 
+def _demo_item() -> FailedPayment:
+    here = Path(__file__).resolve()
+    candidates = [
+        Path.cwd() / "examples" / "event.json",
+        here.parents[2] / "examples" / "event.json",
+    ]
+    for path in candidates:
+        if path.is_file():
+            items = SimulatedAdapter.from_file(path).list_failed(limit=1)
+            if items:
+                return items[0]
+    return FailedPayment.from_dict(_DEMO_EVENT)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.cmd == "demo":
+        return _run_items(
+            [_demo_item()],
+            force_templates=args.no_agent,
+            as_json=args.json,
+        )
     path = Path(args.file)
     try:
         adapter = SimulatedAdapter.from_file(path)

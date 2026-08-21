@@ -20,7 +20,12 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Test
         env:
+          LLM_MODEL: ""
+          OPENAI_API_KEY: ""
           ANTHROPIC_API_KEY: ""
+          GEMINI_API_KEY: ""
+          GOOGLE_API_KEY: ""
+          OPENROUTER_API_KEY: ""
           STRIPE_SECRET_KEY: ""
           RAZORPAY_KEY_ID: ""
           RAZORPAY_KEY_SECRET: ""

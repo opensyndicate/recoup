@@ -11,7 +11,7 @@ from recoup.adapters import (
     SimulatedAdapter,
     StripeAdapter,
 )
-from recoup.agent import DEFAULT_MODEL, RecoveryAgent
+from recoup.agent import DEFAULT_MODEL, RecoveryAgent, is_local_model, resolve_model
 from recoup.models import (
     Customer,
     FailedPayment,
@@ -49,6 +49,8 @@ __all__ = [
     "__version__",
     "classify_failure",
     "draft_message",
+    "is_local_model",
     "next_action",
     "plan",
+    "resolve_model",
 ]
